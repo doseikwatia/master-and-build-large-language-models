@@ -26,7 +26,7 @@ fn test_tiktokenizer() {
     let tokenizer = Tiktokenizer::new();
     let tokens = tokenizer.encode("Hello World.");
     //got the output from https://tiktokenizer.vercel.app/
-    let expected_tokens = [13225, 5922, 13].to_vec();
+    let expected_tokens = [15496, 2159, 13].to_vec();
     assert_eq!(tokens.len(), 3);
     assert_eq!(tokens, expected_tokens);
 }
@@ -41,7 +41,7 @@ fn test_dataset() {
     let device = Cpu;
     let dataset =
         GPTDataset::<NdArray>::new(&text, tokenizer, max_context_length, stride, device.clone());
-    let expected = Tensor::<NdArray, 1, Int>::from_data([40, 148954, 3324, 4525, 10874], &device);
+    let expected = Tensor::<NdArray, 1, Int>::from_data([40, 367, 2885, 1464, 1807], &device);
     //tests
     let (input, target) = dataset.get(0).unwrap();
     let input_is_correct = input
@@ -74,9 +74,7 @@ fn test_dataloader() {
     //tests
     let expected = Tensor::<NdArray, 1, Int>::from_data(
         [
-            40, 148954, 3324, 4525, 10874, 165003, 33750, 7542, 261, 12424, 59245, 375, 6460, 261,
-            1899, 19807, 4951, 375, 786, 480, 673, 860, 2212, 19005, 316, 668, 316, 9598, 484, 11,
-            306, 290, 4679, 328, 1232, 40373, 11, 501, 1458, 22664, 1232, 21352, 11, 17189, 261,
+            40, 367, 2885, 1464, 1807, 3619, 402, 271, 10899, 2138, 257, 7026, 15632, 438, 2016, 257, 922, 5891, 1576, 438, 568, 340, 373, 645, 1049, 5975, 284, 502, 284, 3285, 326, 11, 287, 262, 6001, 286, 465, 13476, 11, 339, 550, 5710, 465, 12036, 11, 6405, 257, 5527, 27075, 11, 290, 4920, 2241, 287, 257, 4489, 64, 319, 262, 34686, 41976, 13, 357, 10915, 314, 2138, 1807, 340, 561, 423, 587, 10598, 393, 28537, 2014
         ],
         &device,
     );
@@ -101,7 +99,7 @@ fn test_embedding() {
 #[test]
 fn test_encoding_module() {
     let device = Cpu;
-    let n_vocab = 200_000;
+    let n_vocab = 50_000;
     let n_context = 4;
     let n_dim = 3;
 

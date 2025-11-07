@@ -7,7 +7,7 @@ use burn::{
     prelude::Backend,
     tensor::{Device, Int, Tensor},
 };
-use tiktoken_rs::{CoreBPE, o200k_base};
+use tiktoken_rs::{CoreBPE, r50k_base};
 
 pub trait Tokenizer<T> {
     fn encode(&self, text: &str) -> Vec<T>;
@@ -19,7 +19,7 @@ pub struct Tiktokenizer {
 }
 impl Tiktokenizer {
     pub fn new() -> Self {
-        let bpe = o200k_base().unwrap();
+        let bpe = r50k_base().unwrap();
         Self { bpe }
     }
 }

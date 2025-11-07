@@ -102,11 +102,11 @@ impl<B: Backend, const D: usize> CausalAttention<B, D> {
 }
 
 #[derive(Module, Debug)]
-pub struct MultiHeadAttention<B: Backend, const D: usize> {
+pub struct MultiHeadAttentionWrapper<B: Backend, const D: usize> {
     attentions: Vec<CausalAttention<B, D>>,
 }
 
-impl<B: Backend, const D: usize> MultiHeadAttention<B, D> {
+impl<B: Backend, const D: usize> MultiHeadAttentionWrapper<B, D> {
     pub fn new(
         d_in: usize,
         d_out: usize,
@@ -131,5 +131,83 @@ impl<B: Backend, const D: usize> MultiHeadAttention<B, D> {
             .map(|model| model.forward(input.clone()))
             .collect();
         Tensor::cat(z, D - 1)
+    }
+}
+
+//Optimization
+#[derive(Module, Debug)]
+pub struct MultiHeadAttention<B: Backend> {
+    w_query: Linear<B>,
+    w_key: Linear<B>,
+    w_value: Linear<B>,
+    dropout: Dropout,
+    mask: Tensor<B, 4, Bool>,
+    num_heads: usize,
+    head_dim: usize,
+}
+
+impl<B: Backend> MultiHeadAttention<B> {
+    pub fn new(
+        d_in: usize,
+        d_out: usize,
+        context_len: usize,
+        dropout: f64,
+        qkv_bias: bool,
+        num_heads: usize,
+        device: &Device<B>,
+    ) -> Self {
+        let _d_out = num_heads * d_out;
+        let head_dim = d_out;
+        let w_query = LinearConfig::new(d_in, _d_out)
+            .with_bias(qkv_bias)
+            .init(device);
+        let w_key = LinearConfig::new(d_in, _d_out)
+            .with_bias(qkv_bias)
+            .init(device);
+        let w_value = LinearConfig::new(d_in, _d_out)
+            .with_bias(qkv_bias)
+            .init(device);
+        let dropout = DropoutConfig::new(dropout).init();
+        let mask =
+            Tensor::<B, 2, Bool>::tril_mask([context_len, context_len], 0, device).unsqueeze::<4>();
+        Self {
+            w_query,
+            w_key,
+            w_value,
+            dropout,
+            mask,
+            num_heads,
+            head_dim,
+        }
+    }
+
+    pub fn forward(&self, input: Tensor<B, 3>) -> Tensor<B, 3> {
+        let querries = self.w_query.forward(input.clone());
+        let keys = self.w_key.forward(input.clone());
+        let values = self.w_value.forward(input);
+
+        let [batch_size, num_tokens, _d_out] = keys.shape().dims();
+        let num_heads = self.num_heads;
+        let head_dim = self.head_dim;
+        
+        //splitting
+        let querries = querries.reshape([batch_size, num_tokens, num_heads, head_dim]);
+        let keys = keys.reshape([batch_size, num_tokens, num_heads, head_dim]);
+        let values = values.reshape([batch_size, num_tokens, num_heads, head_dim]);
+        //transposing 
+        let querries = querries.permute([0,2,1,3]);
+        let keys = keys.permute([0,2,1,3]);
+        let values = values.permute([0,2,1,3]);
+
+        let d_k_norm = (head_dim as f64).sqrt();
+        let attn_scores: Tensor<B, 4> = querries.matmul(keys.transpose());
+        let mask = self.mask.clone().repeat(&[batch_size,num_heads,1,1]);
+        let masked_attn_scores = attn_scores.mask_fill(mask, f64::NEG_INFINITY);
+        let attn_weights = softmax(masked_attn_scores / d_k_norm, 2);
+        let drop_attn_weights = self.dropout.forward(attn_weights);
+
+        let tmp_result = drop_attn_weights.matmul(values).permute([0,2,1,3]);
+        
+        tmp_result.reshape([batch_size, num_tokens, _d_out])
     }
 }
