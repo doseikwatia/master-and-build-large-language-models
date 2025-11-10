@@ -23,6 +23,7 @@ pub fn generate_text_simple<B: Backend>(
         let [n_batch, n_seq] = idx.shape().dims();
         let idx_cond = idx.clone().slice([0..n_batch, n_seq-context_size..n_seq]);
         let logits = model.forward(idx_cond);
+        println!("logits shape: {:?}",logits.clone().dims());
         let logits_dim: [usize; 3] = logits.shape().dims();
         let logits_n_seq = logits_dim[1];
         let logits = logits.slice([

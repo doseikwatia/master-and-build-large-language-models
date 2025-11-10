@@ -1,20 +1,20 @@
 use std::fs;
 
 use burn::{
-    backend::{NdArray, ndarray::NdArrayDevice},
+    backend::{LibTorch, libtorch::LibTorchDevice},
     data::dataloader::DataLoaderBuilder
 };
 use ch02::{GPTBatcher, GPTDataset, Tiktokenizer, Tokenizer};
 
 use crate::{GPTConfig, GPTModel, generate_text_simple};
 
-type Backend = NdArray;
+type Backend = LibTorch;
 
 #[test]
-fn test_verify_shape() {
+fn test_text_generation() {
     //setup
     let cfg = GPTConfig::default();
-    let device = NdArrayDevice::Cpu;
+    let device = LibTorchDevice::Mps;
     let max_context_length = cfg.context_length;
     let max_gen_token_length = 10;
     let stride = 4;

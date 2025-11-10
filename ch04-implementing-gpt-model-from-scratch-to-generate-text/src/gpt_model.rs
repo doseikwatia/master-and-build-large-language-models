@@ -1,11 +1,18 @@
-
+use burn::train::MultiLabelClassificationOutput;
+use burn::train::TrainOutput;
+use burn::train::TrainStep;
+use burn::train::ValidStep;
 use burn::{
     module::Module,
-    nn::{Dropout, DropoutConfig, Embedding, EmbeddingConfig, Gelu, Linear, LinearConfig},
+    nn::{
+        Dropout, DropoutConfig, Embedding, EmbeddingConfig, Gelu, Linear, LinearConfig,
+        loss::CrossEntropyLossConfig,
+    },
     prelude::Backend,
-    tensor::{Device, Int, Tensor},
+    tensor::{Device, Int, Tensor, backend::AutodiffBackend},
 };
 
+use ch02::GPTBatchItem;
 use ch03::MultiHeadAttention;
 
 pub struct GPTConfig {
@@ -55,7 +62,7 @@ impl<B: Backend> TransformerBlock<B> {
 
         let att = MultiHeadAttention::new(
             d_in,
-            d_out/num_heads,
+            d_out / num_heads,
             context_len,
             dropout,
             qkv_bias,
@@ -146,7 +153,7 @@ pub struct GPTModel<B: Backend> {
 }
 
 impl<B: Backend> GPTModel<B> {
-    pub fn new(cfg: GPTConfig, device: &Device<B>) -> Self {
+    pub fn new(cfg: GPTConfig, device: &B::Device) -> Self {
         let tok_emb = EmbeddingConfig::new(cfg.vocab_size, cfg.emb_dim).init(device);
         let pos_emb = EmbeddingConfig::new(cfg.context_length, cfg.emb_dim).init(device);
         let trf_blocks = (0..cfg.n_layers)
@@ -166,7 +173,7 @@ impl<B: Backend> GPTModel<B> {
         }
     }
 
-    pub fn forward(&self, in_idx: Tensor<B, 2,Int>) -> Tensor<B, 3> {
+    pub fn forward(&self, in_idx: Tensor<B, 2, Int>) -> Tensor<B, 3> {
         let device = in_idx.device();
         let [_, seq_len] = in_idx.shape().dims();
         let tok_embeds = self.tok_emb.forward(in_idx.clone());
@@ -181,5 +188,40 @@ impl<B: Backend> GPTModel<B> {
         let x = self.final_norm.forward(x);
         let logits = self.out_head.forward(x);
         logits
+    }
+    pub fn forward_classification(
+        &self,
+        inputs: Tensor<B, 2, Int>,
+        targets: Tensor<B, 2, Int>,
+    ) -> MultiLabelClassificationOutput<B> {
+        let outputs = self.forward(inputs);
+        let flt_outputs = outputs.clone().flatten::<2>(0, 1);
+        let flt_targets = targets.clone().flatten(0, 1);
+        let loss = CrossEntropyLossConfig::new()
+            .with_logits(true)
+            .init(&outputs.device())
+            .forward(flt_outputs.clone(), flt_targets.clone());
+        let num_classes = outputs.dims()[2];
+        MultiLabelClassificationOutput::<B>::new(
+            loss,
+            flt_outputs,
+            flt_targets.one_hot(num_classes),
+        )
+    }
+}
+
+impl<B: AutodiffBackend> TrainStep<GPTBatchItem<B>, MultiLabelClassificationOutput<B>>
+    for GPTModel<B>
+{
+    fn step(&self, batch: GPTBatchItem<B>) -> TrainOutput<MultiLabelClassificationOutput<B>> {
+        let item = self.forward_classification(batch.0, batch.1);
+
+        TrainOutput::<MultiLabelClassificationOutput<B>>::new(self, item.loss.backward(), item)
+    }
+}
+
+impl<B: Backend> ValidStep<GPTBatchItem<B>, MultiLabelClassificationOutput<B>> for GPTModel<B> {
+    fn step(&self, batch: GPTBatchItem<B>) -> MultiLabelClassificationOutput<B> {
+        self.forward_classification(batch.0, batch.1)
     }
 }

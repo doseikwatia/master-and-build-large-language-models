@@ -49,7 +49,7 @@ fn test_dataset() {
         .all()
         .into_scalar();
     let target_is_correct = target
-        .equal(expected.clone().slice(1..))
+        .equal(expected.clone().slice(-1..))
         .all()
         .into_scalar();
 

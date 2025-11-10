@@ -1,7 +1,10 @@
-use std::marker::PhantomData;
+use std::{marker::PhantomData, sync::Arc};
 
 use burn::{
-    data::{dataloader::batcher::Batcher, dataset::Dataset},
+    data::{
+        dataloader::{DataLoader, batcher::Batcher},
+        dataset::Dataset,
+    },
     module::Module,
     nn::{Embedding, EmbeddingConfig},
     prelude::Backend,
@@ -34,6 +37,10 @@ impl Tokenizer<u32> for Tiktokenizer {
     }
 }
 
+pub type GPTDatasetItem<B> = (Tensor<B, 1, Int>, Tensor<B, 1, Int>);
+pub type GPTSubDataLoader<B> = Arc<dyn DataLoader<B, (Tensor<B, 2, Int>, Tensor<B, 2, Int>)>>;
+pub type GPTBatchItem<B> = (Tensor<B, 2, Int>, Tensor<B, 2, Int>);
+
 pub struct GPTDataset<B>
 where
     B: Backend,
@@ -65,18 +72,18 @@ where
     }
 }
 
-impl<B> Dataset<(Tensor<B, 1, Int>, Tensor<B, 1, Int>)> for GPTDataset<B>
+impl<B> Dataset<GPTDatasetItem<B>> for GPTDataset<B>
 where
     B: Backend,
 {
-    fn get(&self, index: usize) -> Option<(Tensor<B, 1, Int>, Tensor<B, 1, Int>)> {
+    fn get(&self, index: usize) -> Option<GPTDatasetItem<B>> {
         let start = index * self.stride;
         let end = start + self.max_context_length;
         if end + 1 > self.tokens.len() {
             None
         } else {
             let x = &self.tokens[start..end];
-            let y = &self.tokens[start + 1..end + 1];
+            let y = &self.tokens[(start+1)..(end + 1)];
             let input = Tensor::<B, 1, Int>::from_data(x, &self.device);
             let target = Tensor::<B, 1, Int>::from_data(y, &self.device);
             Some((input, target))
@@ -100,15 +107,12 @@ impl<B: Backend> GPTBatcher<B> {
         }
     }
 }
-impl<B: Backend>
-    Batcher<B, (Tensor<B, 1, Int>, Tensor<B, 1, Int>), (Tensor<B, 2, Int>, Tensor<B, 2, Int>)>
-    for GPTBatcher<B>
-{
+impl<B: Backend> Batcher<B, GPTDatasetItem<B>, GPTBatchItem<B>> for GPTBatcher<B> {
     fn batch(
         &self,
-        items: Vec<(Tensor<B, 1, Int>, Tensor<B, 1, Int>)>,
+        items: Vec<GPTDatasetItem<B>>,
         _device: &<B as Backend>::Device,
-    ) -> (Tensor<B, 2, Int>, Tensor<B, 2, Int>) {
+    ) -> GPTBatchItem<B> {
         let (xs, ys): (Vec<_>, Vec<_>) = items.into_iter().unzip();
         let x_batch = Tensor::stack(xs, 0);
         let y_batch = Tensor::stack(ys, 0);
@@ -142,5 +146,28 @@ impl<B: Backend> InputEmbedding<B> {
         let pos_emb = self.pos_embedding.forward(pos);
         let tok_emb = self.tok_embedding.forward(input);
         pos_emb + tok_emb
+    }
+}
+
+#[derive(Clone)]
+pub struct SubsetDataset<B: Backend> {
+    dataset: Arc<GPTDataset<B>>,
+    indices: Vec<usize>,
+}
+
+impl<'a, B: Backend> SubsetDataset<B> {
+    pub fn new(dataset: Arc<GPTDataset<B>>, indices: Vec<usize>) -> Self {
+        Self { dataset, indices }
+    }
+}
+
+impl<'a, B: Backend> Dataset<GPTDatasetItem<B>> for SubsetDataset<B> {
+    fn get(&self, index: usize) -> Option<GPTDatasetItem<B>> {
+        let idx = self.indices[index];
+        self.dataset.get(idx)
+    }
+
+    fn len(&self) -> usize {
+        self.indices.len()
     }
 }
