@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-burn = { version = "0.18.0", features = ["tch","accelerate","train","tui","metrics"] }
+burn = { version = "0.19.1", features = ["candle","accelerate","train","tui","metrics"] }
 ch02 = { path = "../ch02-working-with-text-data" }
 ch03 = { path = "../ch03-coding-attention-mechanism" }
 ch04 = { path = "../ch04-implementing-gpt-model-from-scratch-to-generate-text"}

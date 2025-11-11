@@ -201,7 +201,7 @@ impl<B: Backend> MultiHeadAttention<B> {
 
         let d_k_norm = (head_dim as f64).sqrt();
         let attn_scores: Tensor<B, 4> = querries.matmul(keys.transpose());
-        let mask = self.mask.clone().repeat(&[batch_size,num_heads,1,1]);
+        let mask = self.mask.clone().slice([0..1,0..1,0..num_tokens,0..num_tokens]).repeat(&[batch_size,num_heads,1,1]);
         let masked_attn_scores = attn_scores.mask_fill(mask, f64::NEG_INFINITY);
         let attn_weights = softmax(masked_attn_scores / d_k_norm, 2);
         let drop_attn_weights = self.dropout.forward(attn_weights);

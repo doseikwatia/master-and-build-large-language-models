@@ -1,9 +1,11 @@
 use std::fs;
 
+use burn::backend::Candle;
+use burn::backend::candle::CandleDevice;
 use burn::module::Module;
 use burn::train::metric::LossMetric;
 use burn::{
-    backend::{Autodiff, LibTorch, libtorch::LibTorchDevice},
+    backend::Autodiff,
     lr_scheduler::constant::ConstantLr,
     optim::AdamWConfig,
     record::CompactRecorder,
@@ -12,8 +14,10 @@ use burn::{
 use ch02::create_train_validation_dataloaders;
 use ch04::{GPTConfig, GPTModel};
 
-type Backend = Autodiff<LibTorch>;
-type VBackend = LibTorch;
+type Backend = Autodiff<Candle>;
+type VBackend = Candle;
+const DEVICE: CandleDevice = CandleDevice::Cpu;
+
 fn create_artifact_dir(artifact_dir: &str) {
     // Remove existing artifacts before to get an accurate learner summary
     std::fs::remove_dir_all(artifact_dir).ok();
@@ -26,8 +30,8 @@ fn main() {
 
     let mut cfg = GPTConfig::default();
     cfg.context_length = 256; //we have less powerful compute resource
-    let device = LibTorchDevice::Cuda(0); //running on M1 chip
-    let model = GPTModel::<Backend>::new(cfg, &device);
+
+    let model = GPTModel::<Backend>::new(cfg, &DEVICE);
     // println!("{model}");
     //load text string
     println!("**Loading text data**");
@@ -35,9 +39,9 @@ fn main() {
 
     //setting train and validation up dataloaders
     println!("**Setting up train val dataloaders**");
-    let train_ratio = 0.9;
-    let batch_size = 2;
-    let stride = 4;
+    let train_ratio = 0.8;
+    let batch_size = 4;
+    let stride = 128;
     let context_length = 256;
     let num_workers = 4;
 
@@ -48,17 +52,17 @@ fn main() {
         stride,
         context_length,
         num_workers,
-        &device,
-        &device,
+        &DEVICE,
+        &DEVICE,
     );
     let ln_train = dl_train.num_items();
     let ln_val = dl_val.num_items();
     let ln_total = ln_train + ln_val;
     println!("Num train data: {ln_train}\nNum val data: {ln_val}\nTotal data {ln_total}");
 
-    let (x, y) = dl_train.iter().next().unwrap();
-    println!("x: {:?}", x.shape());
-    println!("y: {:?}", y.flatten::<1>(0, 1).shape());
+    // let (x, y) = dl_train.iter().next().unwrap();
+    // println!("x: {:?}", x.shape());
+    // println!("y: {:?}", y.flatten::<1>(0, 1).shape());
 
     //trainer setup
     println!("**Setting traning up**");
@@ -82,6 +86,7 @@ fn main() {
 
     let result = learner.fit(dl_train, dl_val);
     result
+        .model
         .save_file(format!("{artifact_dir}/model"), &CompactRecorder::new())
         .expect("Trained model should be saved successfully");
 }

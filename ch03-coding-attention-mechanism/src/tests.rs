@@ -17,8 +17,8 @@ const INPUTS: [[f64; 3]; 6] = [
 fn test_self_attention() {
     type B = NdArray<f32>;
     const D: usize = 2;
-    B::seed(123);
     let device = Cpu;
+    B::seed(&device,123);
     let qkv_bias = false;
     let inputs = Tensor::<B, D>::from_floats(INPUTS, &device);
     let [_, d_in] = inputs.shape().dims();
@@ -32,8 +32,8 @@ fn test_self_attention() {
 fn test_causal_attention() {
     type B = NdArray<f32>;
     const D: usize = 3;
-    B::seed(123);
     let device = Cpu;
+    B::seed(&device,123);
     let qkv_bias = false;
     let inputs = Tensor::<B, D>::from_floats([INPUTS,INPUTS], &device);
     println!("{}",inputs);
@@ -54,8 +54,8 @@ fn test_causal_attention() {
 fn test_multi_attention_wrapper() {
     type B = NdArray<f32>;
     const D: usize = 3;
-    B::seed(123);
     let device = Cpu;
+    B::seed(&device,123);
     let qkv_bias = false;
     let inputs = Tensor::<B, D>::from_floats([INPUTS,INPUTS], &device);
     println!("{}",inputs);
@@ -77,8 +77,8 @@ fn test_multi_attention_wrapper() {
 fn test_multi_attention() {
     type B = NdArray<f32>;
     const D: usize = 3;
-    B::seed(123);
     let device = Cpu;
+    B::seed(&device,123);
     let qkv_bias = false;
     let inputs = Tensor::<B, D>::from_floats([INPUTS,INPUTS], &device);
     println!("{}",inputs);

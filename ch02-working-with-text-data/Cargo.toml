@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-burn = { version = "0.18.0", features = ["dataset","ndarray","accelerate"] }
+burn = { version = "0.19.1", features = ["dataset","ndarray","accelerate"] }
 reqwest = "0.12.24"
 thiserror = "2.0.17"
 tiktoken-rs = "0.7.0"
