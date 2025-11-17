@@ -10,7 +10,7 @@ type InferenceBackend = Candle;
 
 fn main() {
     const CONTEXT_LENGTH: usize = 256;
-    const MAX_NEW_TOKENS: usize = 25;
+    const MAX_NEW_TOKENS: usize = 16;
     let model_path = PathBuf::from("bin/model.mpk");
     let device = CandleDevice::Cpu;
     let record: GPTModelRecord<InferenceBackend> =
@@ -20,14 +20,14 @@ fn main() {
 
     let mut cfg = GPTConfig::default();
     cfg.context_length = CONTEXT_LENGTH;
-    let temperature = 0.1;
-    let top_k = Some(3);
+    let temperature = 0.0;
+    let top_k = None;
     let eos_id = Some((cfg.vocab_size - 1) as i64);
 
     let model = GPTModel::<InferenceBackend>::new(cfg, &device);
     let model = model.load_record(record);
 
-    let text = "Every effort moves you";
+    let text = "Every effort";
 
     let gen_text = generate_text_simple(
         model,

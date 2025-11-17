@@ -1,3 +1,9 @@
+use std::fs::File;
+
+use burn::module::Param;
+use burn::tensor::DType;
+use burn::tensor::Float;
+use burn::tensor::TensorData;
 use burn::train::MultiLabelClassificationOutput;
 use burn::train::TrainOutput;
 use burn::train::TrainStep;
@@ -11,9 +17,10 @@ use burn::{
     prelude::Backend,
     tensor::{Device, Int, Tensor, backend::AutodiffBackend},
 };
-
 use ch02::GPTBatchItem;
 use ch03::MultiHeadAttention;
+use memmap2::MmapOptions;
+use safetensors::SafeTensors;
 
 pub struct GPTConfig {
     pub vocab_size: usize,
@@ -33,8 +40,8 @@ impl Default for GPTConfig {
             emb_dim: 768,
             n_head: 12,
             n_layers: 12,
-            drop_rate: 0.1,
-            qkv_bias: false,
+            drop_rate: 0.0,
+            qkv_bias: true,
         }
     }
 }
@@ -62,7 +69,7 @@ impl<B: Backend> TransformerBlock<B> {
 
         let att = MultiHeadAttention::new(
             d_in,
-            d_out / num_heads,
+            d_out,
             context_len,
             dropout,
             qkv_bias,
@@ -100,22 +107,22 @@ impl<B: Backend> TransformerBlock<B> {
 #[derive(Module, Debug)]
 pub struct LayerNorm<B: Backend> {
     eps: f64,
-    scale: Tensor<B, 3>,
-    shift: Tensor<B, 3>,
+    scale: Param<Tensor<B, 3>>,
+    shift: Param<Tensor<B, 3>>,
 }
 
 impl<B: Backend> LayerNorm<B> {
     pub fn new(emb_dim: usize, device: &Device<B>) -> Self {
         let eps = 1e-5;
-        let scale = Tensor::<B, 3>::ones([1, 1, emb_dim], device);
-        let shift = Tensor::<B, 3>::zeros([1, 1, emb_dim], device);
+        let scale = Param::from_tensor(Tensor::<B, 3>::ones([1, 1, emb_dim], device));
+        let shift = Param::from_tensor(Tensor::<B, 3>::zeros([1, 1, emb_dim], device));
         Self { eps, scale, shift }
     }
     pub fn forward(&self, x: Tensor<B, 3>) -> Tensor<B, 3> {
-        let (var, mean) = x.clone().var_mean_bias(2);
+        let (var, mean) = x.clone().var_mean(2);
 
-        let norm_x = (x - mean) / Tensor::sqrt(var.add_scalar(self.eps));
-        (self.scale.clone() * norm_x) + self.shift.clone()
+        let norm_x = (x - mean) / var.add_scalar(self.eps).sqrt();
+        (self.scale.clone().val().mul(norm_x)) + self.shift.clone().val()
     }
 }
 
@@ -135,9 +142,9 @@ impl<B: Backend> FeedForward<B> {
     }
 
     pub fn forward(&self, x: Tensor<B, 3>) -> Tensor<B, 3> {
-        let x = self.fcc_1.forward(x);
-        let x = self.act.forward(x);
-        let x = self.fcc_2.forward(x);
+        let mut x = self.fcc_1.forward(x);
+        x = self.act.forward(x);
+        x = self.fcc_2.forward(x);
         x
     }
 }
@@ -179,16 +186,17 @@ impl<B: Backend> GPTModel<B> {
         let tok_embeds = self.tok_emb.forward(in_idx.clone());
         let pos = Tensor::arange(0..seq_len as i64, &device).unsqueeze::<2>();
         let pos_embeds = self.pos_emb.forward(pos);
-        let x = tok_embeds + pos_embeds;
-        let x = self.drop_emb.forward(x);
-        let x = self
+        let mut x = tok_embeds + pos_embeds;
+        x = self.drop_emb.forward(x);
+        x = self
             .trf_blocks
             .iter()
             .fold(x, |acc, layer| layer.forward(acc));
-        let x = self.final_norm.forward(x);
+        x = self.final_norm.forward(x);
         let logits = self.out_head.forward(x);
         logits
     }
+    
     pub fn forward_classification(
         &self,
         inputs: Tensor<B, 2, Int>,
@@ -207,6 +215,227 @@ impl<B: Backend> GPTModel<B> {
             flt_outputs,
             flt_targets.one_hot(num_classes),
         )
+    }
+
+    pub fn load_gpt2_safetensor(self, filename: &str, device: &B::Device) -> Self {
+        let file = File::open(filename).unwrap();
+        let buffer = unsafe { MmapOptions::new().map(&file).unwrap() };
+        let params = SafeTensors::deserialize(&buffer).unwrap();
+        Self::load_weights_into_gpt(self, &params, device)
+    }
+
+    fn get_tensor<const D: usize>(
+        tensors: &SafeTensors<'_>,
+        tensor_name: &str,
+        device: &Device<B>,
+    ) -> Tensor<B, D> {
+        let tensor = tensors.tensor(tensor_name).unwrap();
+        let shape = tensor.shape();
+        let data = tensor.data().to_vec();
+        let dtype = match tensor.dtype() {
+            safetensors::Dtype::BOOL => DType::Bool,
+            safetensors::Dtype::U8 => DType::U8,
+            safetensors::Dtype::I8 => DType::I8,
+            safetensors::Dtype::I16 => DType::I16,
+            safetensors::Dtype::U16 => DType::U16,
+            safetensors::Dtype::F16 => DType::F16,
+            safetensors::Dtype::BF16 => DType::BF16,
+            safetensors::Dtype::I32 => DType::I32,
+            safetensors::Dtype::U32 => DType::U32,
+            safetensors::Dtype::F32 => DType::F32,
+            safetensors::Dtype::F64 => DType::F64,
+            safetensors::Dtype::I64 => DType::I64,
+            safetensors::Dtype::U64 => DType::U64,
+            _ => todo!(),
+        };
+        let tensor_data = TensorData::from_bytes_vec(data, shape, dtype);
+
+        let tensor = Tensor::<B, D, Float>::from_data(tensor_data, &device);
+        tensor
+    }
+
+    fn load_weights_into_gpt(
+        gpt: GPTModel<B>,
+        params: &SafeTensors,
+        device: &B::Device,
+    ) -> GPTModel<B> {
+        let mut record = gpt.clone().into_record();
+
+        let tok_emb_weight =
+            Param::from_tensor(Self::get_tensor::<2>(&params, "wte.weight", device));
+        let pos_emb_weight =
+            Param::from_tensor(Self::get_tensor::<2>(&params, "wpe.weight", device));
+        let out_head_weight =
+            Param::from_tensor(Self::get_tensor::<2>(&params, "wte.weight", device).t());
+        let final_norm_scale = Param::from_tensor(
+            Self::get_tensor::<1>(&params, "ln_f.weight", device).unsqueeze_dims::<3>(&[0, 0]),
+        );
+        let final_norm_shift = Param::from_tensor(
+            Self::get_tensor::<1>(&params, "ln_f.bias", device).unsqueeze_dims::<3>(&[0, 0]),
+        );
+
+        assert_eq!(
+            record.tok_emb.weight.shape().dims,
+            tok_emb_weight.shape().dims
+        );
+        assert_eq!(
+            record.pos_emb.weight.shape().dims,
+            pos_emb_weight.shape().dims
+        );
+
+        assert_eq!(
+            record.final_norm.scale.shape().dims,
+            final_norm_scale.shape().dims
+        );
+
+        assert_eq!(
+            record.out_head.weight.shape().dims,
+            out_head_weight.shape().dims
+        );
+
+        record.tok_emb.weight = tok_emb_weight.clone();
+        record.pos_emb.weight = pos_emb_weight;
+
+        record.final_norm.scale = final_norm_scale;
+        record.final_norm.shift = final_norm_shift;
+
+        record.out_head.weight = out_head_weight;
+        record.out_head.bias = None;
+
+        record
+            .trf_blocks
+            .iter_mut()
+            .enumerate()
+            .for_each(|(blk_id, block)| {
+                //loading norm weights
+                let block_norm1_scale = Param::from_tensor(
+                    Self::get_tensor::<1>(&params, &format!("h.{blk_id}.ln_1.weight"), device)
+                        .unsqueeze_dims::<3>(&[0, 0]),
+                );
+
+                let block_norm1_shift = Param::from_tensor(
+                    Self::get_tensor::<1>(&params, &format!("h.{blk_id}.ln_1.bias"), device)
+                        .unsqueeze_dims::<3>(&[0, 0]),
+                );
+                let block_norm2_scale = Param::from_tensor(
+                    Self::get_tensor::<1>(&params, &format!("h.{blk_id}.ln_2.weight"), device)
+                        .unsqueeze_dims::<3>(&[0, 0]),
+                );
+                let block_norm2_shift = Param::from_tensor(
+                    Self::get_tensor::<1>(&params, &format!("h.{blk_id}.ln_2.bias"), device)
+                        .unsqueeze_dims::<3>(&[0, 0]),
+                );
+
+                assert_eq!(
+                    block.norm1.scale.shape().dims,
+                    block_norm1_scale.shape().dims
+                );
+                assert_eq!(
+                    block.norm1.shift.shape().dims,
+                    block_norm1_shift.shape().dims
+                );
+                assert_eq!(
+                    block.norm2.scale.shape().dims,
+                    block_norm2_scale.shape().dims
+                );
+                assert_eq!(
+                    block.norm2.shift.shape().dims,
+                    block_norm2_shift.shape().dims
+                );
+
+                block.norm1.scale = block_norm1_scale;
+                block.norm1.shift = block_norm1_shift;
+                block.norm2.scale = block_norm2_scale;
+                block.norm2.shift = block_norm2_shift;
+
+                //attention
+                let block_att_mask =
+                    Self::get_tensor::<4>(&params, &format!("h.{blk_id}.attn.bias"), device)
+                        .t()
+                        .bool()
+                        .into_record();
+                //QKV
+                let block_att_w_qkv_weight = Param::from_tensor(Self::get_tensor::<2>(
+                    &params,
+                    &format!("h.{blk_id}.attn.c_attn.weight"),
+                    device,
+                ));
+                //ignoring bias
+                let block_att_w_qkv_bias = Some(Param::from_tensor(Self::get_tensor::<1>(
+                    &params,
+                    &format!("h.{blk_id}.attn.c_attn.bias"),
+                    device,
+                )));
+
+                assert_eq!(
+                    block.att.w_qkv.weight.shape().dims,
+                    block_att_w_qkv_weight.shape().dims
+                );
+
+                block.att.mask = block_att_mask;
+
+                block.att.w_qkv.weight = block_att_w_qkv_weight;
+                block.att.w_qkv.bias = block_att_w_qkv_bias;
+
+                //out proj
+                let attn_c_proj_weight = Param::from_tensor(Self::get_tensor::<2>(
+                    &params,
+                    &format!("h.{blk_id}.attn.c_proj.weight"),
+                    device,
+                ));
+                let attn_c_proj_bias = Some(Param::from_tensor(Self::get_tensor::<1>(
+                    &params,
+                    &format!("h.{blk_id}.attn.c_proj.bias"),
+                    device,
+                )));
+
+                assert_eq!(
+                    block.att.out_proj.weight.shape().dims,
+                    attn_c_proj_weight.shape().dims
+                );
+
+                block.att.out_proj.weight = attn_c_proj_weight;
+                block.att.out_proj.bias = attn_c_proj_bias;
+
+                //h.N.mlp.c_fc.weight
+                let c_fc_weight = Param::from_tensor(Self::get_tensor::<2>(
+                    &params,
+                    &format!("h.{blk_id}.mlp.c_fc.weight"),
+                    device,
+                ));
+                let c_fc_bias = Some(Param::from_tensor(Self::get_tensor::<1>(
+                    &params,
+                    &format!("h.{blk_id}.mlp.c_fc.bias"),
+                    device,
+                )));
+
+                assert_eq!(block.ff.fcc_1.weight.shape().dims, c_fc_weight.shape().dims);
+
+                block.ff.fcc_1.weight = c_fc_weight;
+                block.ff.fcc_1.bias = c_fc_bias;
+
+                //h.N.mlp.c_proj.weight
+                let mlp_c_proj_weight = Param::from_tensor(Self::get_tensor::<2>(
+                    &params,
+                    &format!("h.{blk_id}.mlp.c_proj.weight"),
+                    device,
+                ));
+                let mlp_c_proj_bias = Some(Param::from_tensor(Self::get_tensor::<1>(
+                    &params,
+                    &format!("h.{blk_id}.mlp.c_proj.bias"),
+                    device,
+                )));
+
+                assert_eq!(
+                    block.ff.fcc_2.weight.shape().dims,
+                    mlp_c_proj_weight.shape().dims
+                );
+
+                block.ff.fcc_2.weight = mlp_c_proj_weight;
+                block.ff.fcc_2.bias = mlp_c_proj_bias;
+            });
+
+        gpt.load_record(record)
     }
 }
 

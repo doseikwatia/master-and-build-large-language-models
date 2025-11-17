@@ -8,3 +8,5 @@ burn = { version = "0.19.1", features = ["candle","accelerate","train"] }
 ch02 = { path = "../ch02-working-with-text-data" }
 ch03 = { path = "../ch03-coding-attention-mechanism" }
 rand = "0.9.2"
+safetensors = "0.6.2"
+memmap2 = "0.9.9"

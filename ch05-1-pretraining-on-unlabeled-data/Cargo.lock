@@ -1030,7 +1030,9 @@ dependencies = [
  "burn",
  "ch02",
  "ch03",
+ "memmap2",
  "rand 0.9.2",
+ "safetensors 0.6.2",
 ]
 
 [[package]]

@@ -137,9 +137,8 @@ impl<B: Backend, const D: usize> MultiHeadAttentionWrapper<B, D> {
 //Optimization
 #[derive(Module, Debug)]
 pub struct MultiHeadAttention<B: Backend> {
-    w_query: Linear<B>,
-    w_key: Linear<B>,
-    w_value: Linear<B>,
+    w_qkv: Linear<B>,
+    out_proj: Linear<B>,
     dropout: Dropout,
     mask: Tensor<B, 4, Bool>,
     num_heads: usize,
@@ -156,24 +155,22 @@ impl<B: Backend> MultiHeadAttention<B> {
         num_heads: usize,
         device: &Device<B>,
     ) -> Self {
-        let _d_out = num_heads * d_out;
-        let head_dim = d_out;
-        let w_query = LinearConfig::new(d_in, _d_out)
+        assert!(
+            d_out % num_heads == 0,
+            "d_out must be divisible by num_heads"
+        );
+        let head_dim = d_out / num_heads;
+
+        let w_qkv = LinearConfig::new(d_in, d_out * 3)
             .with_bias(qkv_bias)
             .init(device);
-        let w_key = LinearConfig::new(d_in, _d_out)
-            .with_bias(qkv_bias)
-            .init(device);
-        let w_value = LinearConfig::new(d_in, _d_out)
-            .with_bias(qkv_bias)
-            .init(device);
+        let out_proj = LinearConfig::new(d_out, d_out).init(device);
         let dropout = DropoutConfig::new(dropout).init();
-        let mask =
-            Tensor::<B, 2, Bool>::tril_mask([context_len, context_len], 0, device).unsqueeze::<4>();
+        let mask = Tensor::<B, 2, Bool>::tril_mask([context_len, context_len], 0, device)
+            .unsqueeze_dims::<4>(&[0, 0]);
         Self {
-            w_query,
-            w_key,
-            w_value,
+            w_qkv,
+            out_proj,
             dropout,
             mask,
             num_heads,
@@ -182,32 +179,45 @@ impl<B: Backend> MultiHeadAttention<B> {
     }
 
     pub fn forward(&self, input: Tensor<B, 3>) -> Tensor<B, 3> {
-        let querries = self.w_query.forward(input.clone());
-        let keys = self.w_key.forward(input.clone());
-        let values = self.w_value.forward(input);
+        let qkv = self.w_qkv.forward(input);
 
-        let [batch_size, num_tokens, _d_out] = keys.shape().dims();
+        let [batch_size, num_tokens, three_d_out] = qkv.shape().dims();
+        assert!(three_d_out % 3 == 0, "qkv last dim must be divisible by 3");
+        let d_out = three_d_out / 3;
+
+        let qkv_split = qkv.split(d_out, 2);
+        let querries = qkv_split.get(0).unwrap().clone(); // [B, T, d_out]
+        let keys = qkv_split.get(1).unwrap().clone(); // [B, T, d_out]
+        let values = qkv_split.get(2).unwrap().clone(); // [B, T, d_out]
+
         let num_heads = self.num_heads;
         let head_dim = self.head_dim;
-        
+
         //splitting
         let querries = querries.reshape([batch_size, num_tokens, num_heads, head_dim]);
         let keys = keys.reshape([batch_size, num_tokens, num_heads, head_dim]);
         let values = values.reshape([batch_size, num_tokens, num_heads, head_dim]);
-        //transposing 
-        let querries = querries.permute([0,2,1,3]);
-        let keys = keys.permute([0,2,1,3]);
-        let values = values.permute([0,2,1,3]);
+        //transposing
+        let querries = querries.permute([0, 2, 1, 3]);
+        let keys = keys.permute([0, 2, 1, 3]);
+        let values = values.permute([0, 2, 1, 3]);
 
-        let d_k_norm = (head_dim as f64).sqrt();
-        let attn_scores: Tensor<B, 4> = querries.matmul(keys.transpose());
-        let mask = self.mask.clone().slice([0..1,0..1,0..num_tokens,0..num_tokens]).repeat(&[batch_size,num_heads,1,1]);
-        let masked_attn_scores = attn_scores.mask_fill(mask, f64::NEG_INFINITY);
-        let attn_weights = softmax(masked_attn_scores / d_k_norm, 2);
-        let drop_attn_weights = self.dropout.forward(attn_weights);
+        let attn_scores: Tensor<B, 4> = querries.matmul(keys.clone().permute([0, 1, 3, 2]));
+        let mask = self
+            .mask
+            .clone()
+            .slice([0..1, 0..1, 0..num_tokens, 0..num_tokens]); // [1,1,T,T]
 
-        let tmp_result = drop_attn_weights.matmul(values).permute([0,2,1,3]);
-        
-        tmp_result.reshape([batch_size, num_tokens, _d_out])
+        let attn_scores = attn_scores.mask_fill(mask, f32::NEG_INFINITY);
+
+        let d_k_sqrt = (head_dim as f32).sqrt();
+        let attn_scores = attn_scores.div_scalar(d_k_sqrt);
+        let attn_weights = softmax(attn_scores, 3);
+
+        let attn_weights = self.dropout.forward(attn_weights);
+
+        let context_vec = attn_weights.matmul(values).permute([0, 2, 1, 3]);
+        let context_vec = context_vec.reshape([batch_size, num_tokens, d_out]);
+        self.out_proj.forward(context_vec)
     }
 }

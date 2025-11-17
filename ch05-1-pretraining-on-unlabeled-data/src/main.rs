@@ -35,7 +35,11 @@ fn main() {
     // println!("{model}");
     //load text string
     println!("**Loading text data**");
-    let text = fs::read_to_string("../ch02-working-with-text-data/data/the_verdict.txt").unwrap();
+    let text = fs::read_to_string("../ch02-working-with-text-data/data/the_verdict.txt")
+        .unwrap()
+        .replace('\n', "")
+        .replace("--", "")
+        .replace('\t', "");
 
     //setting train and validation up dataloaders
     println!("**Setting up train val dataloaders**");
