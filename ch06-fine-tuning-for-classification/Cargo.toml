@@ -1,10 +1,10 @@
 [package]
-name = "ch06-fine-tuning-for-classification"
+name = "ch06"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-burn = { version = "0.19.1", features = ["tch", "accelerate","store","train"] }
+burn = { version = "0.19.1", features = ["tch", "autotune","store","train"] }
 ch02 = { path = "../ch02-working-with-text-data" }
 ch03 = { path = "../ch03-coding-attention-mechanism" }
 ch04 = { path = "../ch04-implementing-gpt-model-from-scratch-to-generate-text"}

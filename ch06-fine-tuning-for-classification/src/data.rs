@@ -15,8 +15,8 @@ use burn::{
 use ch02::{Tiktokenizer, Tokenizer};
 use rand::seq::SliceRandom;
 
-const SPAM: &str = "spam";
-const HAM: &str = "ham";
+pub const SPAM: &str = "spam";
+pub const HAM: &str = "ham";
 
 //type defenitions
 pub type SpamDatasetItem<B> = (Tensor<B, 1, Int>, Tensor<B, 1, Int>);

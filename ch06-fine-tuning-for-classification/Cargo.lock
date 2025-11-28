@@ -1067,7 +1067,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ch06-fine-tuning-for-classification"
+name = "ch06"
 version = "0.1.0"
 dependencies = [
  "burn",

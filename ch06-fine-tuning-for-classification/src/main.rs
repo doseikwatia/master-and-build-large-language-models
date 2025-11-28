@@ -1,5 +1,5 @@
 use burn::{
-    backend::{Autodiff, LibTorch, libtorch::LibTorchDevice},
+    backend::{Autodiff,libtorch::{ LibTorch, LibTorchDevice}},
     lr_scheduler::constant::ConstantLr,
     module::Module,
     optim::AdamWConfig,
@@ -20,8 +20,12 @@ mod model;
 #[cfg(test)]
 mod data_test;
 
-type AutodiffBackend = Autodiff<LibTorch>;
-type Backend = LibTorch;
+#[cfg(test)]
+mod model_test;
+
+pub type AutodiffBackend = Autodiff<LibTorch>;
+pub type Backend = LibTorch;
+pub const DEVICE: LibTorchDevice = LibTorchDevice::Cpu;
 
 fn create_artifact_dir(artifact_dir: &str) {
     // Remove existing artifacts before to get an accurate learner summary
@@ -32,7 +36,6 @@ fn create_artifact_dir(artifact_dir: &str) {
 fn main() {
     const NUM_EPOCHS: usize = 5;
     const LEARNING_RATE: f64 = 5e-3;
-    const DEVICE: LibTorchDevice = LibTorchDevice::Cpu;
     const SMS_SPAM_COL_FILENAME: &str = "data/SMSSpamCollection";
     const SAFETENSOR_FILENAME: &str = "../ch05-3-load-model-weights/bin/model.safetensors";
 
@@ -41,9 +44,9 @@ fn main() {
     model.load_gpt2_safetensor(SAFETENSOR_FILENAME, &DEVICE);
 
     let train_ratio = 0.8;
-    let batch_size = 64;
+    let batch_size = 128;
     let max_content_length = None;
-    let num_workers = 4;
+    let num_workers = 8;
     let eos = (GPT2_VOCAB_SIZE - 1) as u32;
 
     let (dl_train, dl_val) = create_train_validation_dataloaders::<AutodiffBackend, Backend>(
