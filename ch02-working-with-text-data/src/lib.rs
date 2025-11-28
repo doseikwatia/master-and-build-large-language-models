@@ -13,6 +13,7 @@ mod data;
 mod tests;
 
 pub use data::*;
+pub const GPT2_VOCAB_SIZE: usize = 50_257;
 
 #[derive(Debug, Error)]
 pub enum LibError {

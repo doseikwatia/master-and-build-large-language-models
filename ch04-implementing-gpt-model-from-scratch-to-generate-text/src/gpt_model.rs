@@ -21,11 +21,13 @@ use ch02::GPTBatchItem;
 use ch03::MultiHeadAttention;
 use memmap2::MmapOptions;
 use safetensors::SafeTensors;
+use ch02::GPT2_VOCAB_SIZE;
 
 pub struct GPTConfig {
     pub vocab_size: usize,
     pub context_length: usize,
     pub emb_dim: usize,
+    pub out_dim: usize,
     pub n_head: usize,
     pub n_layers: usize,
     pub drop_rate: f64,
@@ -35,9 +37,10 @@ pub struct GPTConfig {
 impl Default for GPTConfig {
     fn default() -> Self {
         Self {
-            vocab_size: 50_257,
+            vocab_size: GPT2_VOCAB_SIZE,
             context_length: 1024,
             emb_dim: 768,
+            out_dim: GPT2_VOCAB_SIZE,
             n_head: 12,
             n_layers: 12,
             drop_rate: 0.0,
@@ -151,12 +154,12 @@ impl<B: Backend> FeedForward<B> {
 
 #[derive(Module, Debug)]
 pub struct GPTModel<B: Backend> {
-    tok_emb: Embedding<B>,
-    pos_emb: Embedding<B>,
-    drop_emb: Dropout,
-    trf_blocks: Vec<TransformerBlock<B>>,
-    final_norm: LayerNorm<B>,
-    out_head: Linear<B>,
+    pub tok_emb: Embedding<B>,
+    pub pos_emb: Embedding<B>,
+    pub drop_emb: Dropout,
+    pub trf_blocks: Vec<TransformerBlock<B>>,
+    pub final_norm: LayerNorm<B>,
+    pub out_head: Linear<B>,
 }
 
 impl<B: Backend> GPTModel<B> {
@@ -167,7 +170,7 @@ impl<B: Backend> GPTModel<B> {
             .map(|_| TransformerBlock::new(&cfg, device))
             .collect();
         let final_norm = LayerNorm::new(cfg.emb_dim, device);
-        let out_head = LinearConfig::new(cfg.emb_dim, cfg.vocab_size).init(device);
+        let out_head = LinearConfig::new(cfg.emb_dim, cfg.out_dim).init(device);
         let drop_emb = DropoutConfig::new(cfg.drop_rate).init();
 
         Self {
@@ -196,7 +199,7 @@ impl<B: Backend> GPTModel<B> {
         let logits = self.out_head.forward(x);
         logits
     }
-    
+
     pub fn forward_classification(
         &self,
         inputs: Tensor<B, 2, Int>,
