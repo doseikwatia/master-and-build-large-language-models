@@ -31,7 +31,7 @@ fn main() {
     let mut cfg = GPTConfig::default();
     cfg.context_length = 256; //we have less powerful compute resource
 
-    let model = GPTModel::<Backend>::new(cfg, &DEVICE);
+    let model = GPTModel::<Backend>::new(&cfg, &DEVICE);
     // println!("{model}");
     //load text string
     println!("**Loading text data**");

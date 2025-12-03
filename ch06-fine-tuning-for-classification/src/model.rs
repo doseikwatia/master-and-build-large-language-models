@@ -34,7 +34,7 @@ impl<B: Backend> SpamClassifier<B> {
         let n_layers = cfg.n_layers;
         let eos = (cfg.vocab_size - 1) as u32;
         cfg.out_dim = 2; //ensures that the output head has dimension = 1;
-        let gpt_model = GPTModel::new(cfg, device);
+        let gpt_model = GPTModel::new(&cfg, device);
         let ce_loss = CrossEntropyLossConfig::new().with_logits(true).init(device);
         Self {
             gpt_model,

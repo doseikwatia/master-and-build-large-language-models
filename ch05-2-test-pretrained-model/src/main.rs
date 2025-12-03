@@ -24,7 +24,7 @@ fn main() {
     let top_k = None;
     let eos_id = Some((cfg.vocab_size - 1) as i64);
 
-    let model = GPTModel::<InferenceBackend>::new(cfg, &device);
+    let model = GPTModel::<InferenceBackend>::new(&cfg, &device);
     let model = model.load_record(record);
 
     let text = "Every effort";

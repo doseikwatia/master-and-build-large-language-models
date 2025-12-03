@@ -1,6 +1,7 @@
 use std::fs::File;
 
 use burn::module::Param;
+use burn::nn::loss::CrossEntropyLoss;
 use burn::tensor::DType;
 use burn::tensor::Float;
 use burn::tensor::TensorData;
@@ -17,11 +18,12 @@ use burn::{
     prelude::Backend,
     tensor::{Device, Int, Tensor, backend::AutodiffBackend},
 };
+use ch02::GPT2_VOCAB_SIZE;
 use ch02::GPTBatchItem;
+use ch02::PAD_TOKEN;
 use ch03::MultiHeadAttention;
 use memmap2::MmapOptions;
 use safetensors::SafeTensors;
-use ch02::GPT2_VOCAB_SIZE;
 
 pub struct GPTConfig {
     pub vocab_size: usize,
@@ -33,9 +35,8 @@ pub struct GPTConfig {
     pub drop_rate: f64,
     pub qkv_bias: bool,
 }
-
-impl Default for GPTConfig {
-    fn default() -> Self {
+impl GPTConfig {
+    pub fn small() -> Self {
         Self {
             vocab_size: GPT2_VOCAB_SIZE,
             context_length: 1024,
@@ -46,6 +47,23 @@ impl Default for GPTConfig {
             drop_rate: 0.0,
             qkv_bias: true,
         }
+    }
+    pub fn medium() -> Self {
+        Self {
+            vocab_size: GPT2_VOCAB_SIZE,
+            context_length: 1024,
+            emb_dim: 1024,
+            out_dim: GPT2_VOCAB_SIZE,
+            n_head: 16,
+            n_layers: 24,
+            drop_rate: 0.1,
+            qkv_bias: true,
+        }
+    }
+}
+impl Default for GPTConfig {
+    fn default() -> Self {
+        GPTConfig::small()
     }
 }
 
@@ -160,10 +178,11 @@ pub struct GPTModel<B: Backend> {
     pub trf_blocks: Vec<TransformerBlock<B>>,
     pub final_norm: LayerNorm<B>,
     pub out_head: Linear<B>,
+    cel: CrossEntropyLoss<B>,
 }
 
 impl<B: Backend> GPTModel<B> {
-    pub fn new(cfg: GPTConfig, device: &B::Device) -> Self {
+    pub fn new(cfg: &GPTConfig, device: &B::Device) -> Self {
         let tok_emb = EmbeddingConfig::new(cfg.vocab_size, cfg.emb_dim).init(device);
         let pos_emb = EmbeddingConfig::new(cfg.context_length, cfg.emb_dim).init(device);
         let trf_blocks = (0..cfg.n_layers)
@@ -172,7 +191,10 @@ impl<B: Backend> GPTModel<B> {
         let final_norm = LayerNorm::new(cfg.emb_dim, device);
         let out_head = LinearConfig::new(cfg.emb_dim, cfg.out_dim).init(device);
         let drop_emb = DropoutConfig::new(cfg.drop_rate).init();
-
+        let cel = CrossEntropyLossConfig::new()
+            .with_logits(true)
+            .with_pad_tokens(Some(vec![PAD_TOKEN as usize]))
+            .init(device);
         Self {
             tok_emb,
             pos_emb,
@@ -180,6 +202,7 @@ impl<B: Backend> GPTModel<B> {
             trf_blocks,
             final_norm,
             out_head,
+            cel,
         }
     }
 
@@ -206,17 +229,17 @@ impl<B: Backend> GPTModel<B> {
         targets: Tensor<B, 2, Int>,
     ) -> MultiLabelClassificationOutput<B> {
         let outputs = self.forward(inputs);
-        let flt_outputs = outputs.clone().flatten::<2>(0, 1);
+        let [num_batch, num_content, num_classes] = outputs.dims();
+        let device = outputs.device();
+        let mut flt_outputs = outputs.clone().flatten::<2>(0, 1);
+        let zeros = Tensor::<B, 2>::zeros([num_batch * num_content, 1], &device);
+        flt_outputs = Tensor::cat(vec![flt_outputs, zeros], 1); //adds another class
         let flt_targets = targets.clone().flatten(0, 1);
-        let loss = CrossEntropyLossConfig::new()
-            .with_logits(true)
-            .init(&outputs.device())
-            .forward(flt_outputs.clone(), flt_targets.clone());
-        let num_classes = outputs.dims()[2];
+        let loss = self.cel.forward(flt_outputs.clone(), flt_targets.clone());
         MultiLabelClassificationOutput::<B>::new(
             loss,
             flt_outputs,
-            flt_targets.one_hot(num_classes),
+            flt_targets.one_hot(num_classes + 1),
         )
     }
 

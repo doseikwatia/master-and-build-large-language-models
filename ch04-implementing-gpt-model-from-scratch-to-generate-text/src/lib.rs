@@ -43,7 +43,6 @@ pub fn generate_text_simple<B: Backend>(
         let logits = model.forward(idx);
         let [_b, cur_len, vocab] = logits.shape().dims();
         let mut logits = logits.slice([0..1, (cur_len - 1)..cur_len, 0..vocab]);
-
         if let Some(mut top_k) = top_k {
             if top_k == 0 {
                 top_k = 1;
@@ -64,7 +63,6 @@ pub fn generate_text_simple<B: Backend>(
         } else {
             logits.argmax(2).squeeze_dim(0)
         };
-
         //handle EOS token
         if let Some(eos) = eos_id {
             let stop = idx_next.clone().equal_elem(eos).any().into_scalar().to_bool();

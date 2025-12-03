@@ -11,7 +11,7 @@ const DEVICE: CandleDevice = burn::backend::candle::CandleDevice::Cpu;
 
 fn main() {
     let cfg = GPTConfig::default();
-    let model = GPTModel::<CBackend>::new(cfg, &DEVICE)
+    let model = GPTModel::<CBackend>::new(&cfg, &DEVICE)
         .load_gpt2_safetensor("bin/model.safetensors", &DEVICE);
 
     let temperature = 1.0;

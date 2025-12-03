@@ -14,6 +14,8 @@ mod tests;
 
 pub use data::*;
 pub const GPT2_VOCAB_SIZE: usize = 50_257;
+pub const EOS_TOKEN: u32 = (GPT2_VOCAB_SIZE -1)as u32 ;
+pub const PAD_TOKEN: u32 = GPT2_VOCAB_SIZE as u32;
 
 #[derive(Debug, Error)]
 pub enum LibError {

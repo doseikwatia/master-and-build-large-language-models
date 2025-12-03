@@ -17,7 +17,7 @@ fn test_text_generation() {
     let eos_id = Some((cfg.vocab_size-1) as i64);
 
     //model
-    let gpt_model = GPTModel::<Backend>::new(cfg, &device);
+    let gpt_model = GPTModel::<Backend>::new(&cfg, &device);
 
     let gen_text = generate_text_simple(gpt_model, 
         text, 
