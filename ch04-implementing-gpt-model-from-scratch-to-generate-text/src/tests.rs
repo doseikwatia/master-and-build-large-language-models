@@ -19,13 +19,12 @@ fn test_text_generation() {
     //model
     let gpt_model = GPTModel::<Backend>::new(&cfg, &device);
 
-    let gen_text = generate_text_simple(gpt_model, 
+    let gen_text = generate_text_simple(&gpt_model, 
         text, 
         max_new_tokens, 
         context_size, temperature,
         top_k,
         eos_id,
         &device);
-
-    println!("generated text: {:?}", gen_text);
+    println!("{:?}", gen_text);
 }

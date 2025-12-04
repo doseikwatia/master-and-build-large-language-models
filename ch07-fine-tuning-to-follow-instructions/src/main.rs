@@ -3,9 +3,9 @@ use burn::{
     lr_scheduler::constant::ConstantLr,
     optim::AdamWConfig,
     prelude::Module,
-    record::{CompactRecorder},
+    record::CompactRecorder,
     train::{
-        LearnerBuilder,
+        LearnerBuilder, LearningStrategy,
         metric::{HammingScore, LossMetric},
     },
 };
@@ -22,9 +22,9 @@ mod data_test;
 #[cfg(test)]
 mod model_test;
 
-const DEVICE: LibTorchDevice = LibTorchDevice::Cpu;
+const DEVICE: LibTorchDevice = LibTorchDevice::Cuda(0);
 type TorchBackend = LibTorch;
-pub type AutodiffTorchBackend = Autodiff<LibTorch>;
+pub type AutodiffTorchBackend = Autodiff<TorchBackend>;
 /*
 downloaded the pretrained model from
 https://huggingface.co/openai-community/gpt2-medium/blob/main/model.safetensors
@@ -37,8 +37,8 @@ fn create_artifact_dir(artifact_dir: &str) {
 }
 
 fn main() {
-    const NUM_EPOCHS: usize = 5;
-    const LEARNING_RATE: f64 = 5e-5;
+    const NUM_EPOCHS: usize = 10;
+    const LEARNING_RATE: f64 = 1e-3;
     const SAFETENSOR_FILENAME: &str = "bin/gpt2-medium.safetensors";
     const DATA_FILENAME: &str = "data/instruction-data.json";
     let cfg = GPTConfig::medium();
@@ -49,14 +49,14 @@ fn main() {
 
     model.pos_emb = model.pos_emb.clone().no_grad();
     model.tok_emb = model.tok_emb.clone().no_grad();
-    let n_layers = cfg.n_layers;
-    for b_id in 0..(n_layers - 10) {
-        model.trf_blocks[b_id] = model.trf_blocks[b_id].clone().no_grad();
-    }
+    // let n_layers = cfg.n_layers;
+    // for b_id in 0..(n_layers - 20) {
+    //     model.trf_blocks[b_id] = model.trf_blocks[b_id].clone().no_grad();
+    // }
 
     println!("**Setting up data**");
     let train_ratio = 0.8;
-    let batch_size = 16;
+    let batch_size = 5;
     let num_workers = 0;
     let (dl_train, dl_val) =
         create_train_validation_dataloaders::<AutodiffTorchBackend, TorchBackend>(
@@ -89,6 +89,8 @@ fn main() {
         .metric_train_numeric(LossMetric::new())
         .metric_valid_numeric(LossMetric::new())
         .with_file_checkpointer(CompactRecorder::new())
+        .learning_strategy(LearningStrategy::SingleDevice(DEVICE.clone()))
+        .grads_accumulation(2)
         .num_epochs(NUM_EPOCHS)
         .summary()
         .build(model, optim, lr_sechduler);

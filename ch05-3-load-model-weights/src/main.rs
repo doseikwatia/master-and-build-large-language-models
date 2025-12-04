@@ -22,7 +22,7 @@ fn main() {
     let max_new_tokens = 30;
     let text = "Hello, I'm a language model,";
     let generated_text = generate_text_simple(
-        model,
+        &model,
         text,
         max_new_tokens,
         context_size,

@@ -18,7 +18,7 @@ use rand::{
 pub use crate::gpt_model::*;
 
 pub fn generate_text_simple<B: Backend>(
-    model: GPTModel<B>,
+    model: &GPTModel<B>,
     text: &str,
     max_new_tokens: usize,
     context_size: usize,

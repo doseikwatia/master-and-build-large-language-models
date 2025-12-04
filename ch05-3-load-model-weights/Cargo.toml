@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-burn = { version = "0.19.1", features = ["candle", "accelerate","store"] }
+burn = { version = "0.19.1", features = ["candle","store"] }
 ch02 = { path = "../ch02-working-with-text-data" }
 ch04 = { path = "../ch04-implementing-gpt-model-from-scratch-to-generate-text"}
 burn-import = {version="0.19.1"}

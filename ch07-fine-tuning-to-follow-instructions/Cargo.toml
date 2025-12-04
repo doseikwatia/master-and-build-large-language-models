@@ -1,5 +1,5 @@
 [package]
-name = "ch07-fine-tuning-to-follow-instructions"
+name = "ch07"
 version = "0.1.0"
 edition = "2024"
 
